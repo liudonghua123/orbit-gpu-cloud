@@ -1,0 +1,12 @@
+# OpenCost: cost allocation feed reconciled against card-hour billing.
+opencost:
+  exporter:
+    defaultClusterId: orbit-cluster
+    prometheus:
+      internal:
+        enabled: false
+      external:
+        enabled: true
+        url: http://prometheus-kube-prometheus-prometheus.monitoring.svc:9090
+  ui:
+    enabled: false

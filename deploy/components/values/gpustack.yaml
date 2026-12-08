@@ -1,0 +1,13 @@
+# GPUStack: model serving with OpenAI-compatible endpoints.
+replicas: 2
+resources:
+  requests: {cpu: 250m, memory: 512Mi}
+  limits: {cpu: "1", memory: 2Gi}
+persistence:
+  enabled: true
+  size: 20Gi
+# Point at the external database when running more than one replica.
+postgresql:
+  enabled: true
+  auth:
+    database: gpustack

@@ -1,0 +1,13 @@
+# ingress-nginx: exposes notebooks, inference APIs and the console.
+controller:
+  replicaCount: 2
+  ingressClassResource:
+    name: nginx
+    default: true
+  admissionWebhooks:
+    enabled: true
+  service:
+    type: LoadBalancer
+  config:
+    proxy-body-size: 32m
+    proxy-read-timeout: "300"

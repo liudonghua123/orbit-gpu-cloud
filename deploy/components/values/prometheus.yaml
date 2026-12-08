@@ -1,0 +1,24 @@
+# kube-prometheus-stack with GPU telemetry.
+prometheus:
+  prometheusSpec:
+    retention: 15d
+    resources:
+      requests: {cpu: 500m, memory: 1Gi}
+      limits: {cpu: "2", memory: 4Gi}
+grafana:
+  enabled: true
+  adminPassword: change-me
+  dashboardProviders:
+    dashboardproviders.yaml:
+      apiVersion: 1
+      providers:
+        - name: orbit
+          folder: Orbit
+          type: file
+          options:
+            path: /var/lib/grafana/dashboards/orbit
+nodeExporter:
+  enabled: true
+kubeStateMetrics:
+  enabled: true
+# NVIDIA DCGM exporter is installed separately when NVIDIA GPUs are present.

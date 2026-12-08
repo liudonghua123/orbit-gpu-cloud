@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+uv.lock.orig
+
+# Node
+web/node_modules/
+web/dist/
+npm-debug.log*
+
+# Runtime data (seeded automatically on first start)
+data/*.db
+data/*.db-shm
+data/*.db-wal
+
+# Local configuration overrides (keep the example)
+config/platform.advanced.yaml
+
+# Test artifacts
+outputs/
+*.log
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/

@@ -1,0 +1,10 @@
+# Kubeflow Trainer (training operator + Notebook CRDs).
+# For a full Kubeflow install use manifests/kustomize instead of this chart.
+replicas: 2
+manager:
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
+notebook:
+  enabled: true
+  idleTimeout: 2h

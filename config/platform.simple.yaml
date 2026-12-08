@@ -1,0 +1,60 @@
+mode: demo
+site:
+  name: Orbit GPU Cloud
+  default_language: en
+  default_theme: system
+  nav_position: left
+server:
+  host: 0.0.0.0
+  port: 8600
+database:
+  path: data/orbit.db
+conventions:
+  namespace_prefix: gpu
+  queue_prefix: team
+  storage_class: standard
+  image_registry: registry.local/ai
+  idle_timeout_hours: 2
+billing:
+  currency: CNY
+  default_unit: gpu_hour
+  prices:
+    NVIDIA A100 80GB: 12.5
+    NVIDIA H100 80GB: 24
+    NVIDIA L4: 3.5
+    NVIDIA L40S: 5.6
+    AMD MI300X: 18
+    Ascend 910B: 9.5
+    Hygon DCU: 6.8
+    Cambricon MLU590: 5.5
+    MetaX C500: 4.8
+    Moore Threads S4000: 4.2
+integrations:
+  hami:
+    enabled: false
+    endpoint: ''
+    token: ''
+  kueue:
+    enabled: false
+    endpoint: ''
+    token: ''
+  volcano:
+    enabled: false
+    endpoint: ''
+    token: ''
+  kubeflow:
+    enabled: false
+    endpoint: ''
+    token: ''
+  gpustack:
+    enabled: false
+    endpoint: ''
+    token: ''
+  opencost:
+    enabled: false
+    endpoint: ''
+    token: ''
+  prometheus:
+    enabled: false
+    endpoint: ''
+    token: ''

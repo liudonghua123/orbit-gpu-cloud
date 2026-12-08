@@ -1,0 +1,17 @@
+# HAMi: heterogeneous device plugin + vGPU slicing.
+# Runs one DaemonSet per node; the scheduler extender decides placement.
+scheduler:
+  enabled: true
+  replicas: 2
+  leaderElect: true
+devicePlugin:
+  enabled: true
+  tolerations:
+    - operator: Exists
+  resources:
+    requests: {cpu: 50m, memory: 64Mi}
+    limits: {cpu: 300m, memory: 256Mi}
+libvgpu:
+  defaultMem: 8192
+  defaultCores: 30
+  disable: false

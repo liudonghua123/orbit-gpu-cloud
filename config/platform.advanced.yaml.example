@@ -1,0 +1,32 @@
+runtime:
+  log_level: info
+  cors_origins: ["*"]
+  request_timeout_seconds: 20
+  sync_interval_seconds: 60
+  dry_run: false
+  allow_mutations: false
+  cluster_heartbeat_seconds: 60
+server:
+  public_url: https://orbit.example.com
+features:
+  gpu_partitioning: true
+  token_billing: true
+  idle_reclaim: true
+  manifest_preview: true
+  advanced_config_editor: true
+conventions:
+  default_cpu: "2"
+  default_memory: "8Gi"
+  default_image:
+    dev: registry.local/ai/notebook:latest
+    training: registry.local/ai/trainer:latest
+    finetune: registry.local/ai/llama-factory:latest
+    inference: registry.local/ai/vllm:latest
+  queue_class: gpu-shared
+  storage_size: 20Gi
+  ingress_class: nginx
+  cluster_namespace: orbit-system
+  agent_image: registry.local/orbit/agent:0.3.0
+security:
+  auth_required: false
+  read_only_demo: false

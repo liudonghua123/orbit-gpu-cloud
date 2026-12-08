@@ -1,0 +1,4 @@
+# Only used when invoking install.sh; installCRDs is passed on the command line.
+replicaCount: 2
+prometheus:
+  enabled: true

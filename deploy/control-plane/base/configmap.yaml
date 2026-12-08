@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: orbit-config
+data:
+  platform.simple.yaml: |
+    mode: live
+    site:
+      name: Orbit GPU Cloud
+      default_language: en
+      default_theme: system
+      nav_position: left
+    server:
+      host: 0.0.0.0
+      port: 8600
+      public_url: https://orbit.example.com
+    conventions:
+      namespace_prefix: gpu
+      queue_prefix: team
+      storage_class: standard
+      ingress_class: nginx
+      cluster_namespace: orbit-system
+      agent_image: registry.local/orbit/agent:0.3.0
+    integrations:
+      hami: {enabled: true, endpoint: "", token: ""}
+      kueue: {enabled: true, endpoint: "", token: ""}
+      volcano: {enabled: true, endpoint: "", token: ""}
+      kubeflow: {enabled: true, endpoint: "", token: ""}
+      gpustack: {enabled: true, endpoint: "http://gpustack.gpustack-system.svc:80", token: ""}
+      opencost: {enabled: true, endpoint: "http://opencost.opencost.svc:9003", token: ""}
+      prometheus: {enabled: true, endpoint: "http://prometheus-kube-prometheus-prometheus.monitoring.svc:9090", token: ""}

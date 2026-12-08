@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: orbit-system
+# The agent Secret (cluster-code / control-plane / token) is created
+# out-of-band from the values shown in Clusters → Agent bundle:
+#   kubectl -n orbit-system create secret generic orbit-agent \
+#     --from-literal=cluster-code=lab \
+#     --from-literal=control-plane=https://orbit.example.com \
+#     --from-literal=token=...
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - rbac.yaml
+  - cronjob.yaml

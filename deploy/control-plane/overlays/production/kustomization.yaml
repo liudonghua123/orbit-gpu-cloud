@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: orbit-system
+# The base is already single-writer (1 replica + Recreate on a RWO volume).
+# This overlay only adds the public entry point. The session secret is created
+# out-of-band (see deploy/README.md) so placeholder values never get applied.
+resources:
+  - ../../base
+  - ingress.yaml

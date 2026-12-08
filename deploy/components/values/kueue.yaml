@@ -1,0 +1,12 @@
+# Kueue: queue admission and quota enforcement.
+controller:
+  replicas: 2
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: 500m, memory: 1Gi}
+  manager:
+    waitForPodsReady:
+      enable: true
+      timeout: 10m
+    webhook:
+      port: 9443

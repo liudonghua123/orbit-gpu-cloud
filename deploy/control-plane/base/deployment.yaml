@@ -1,0 +1,65 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orbit-control-plane
+spec:
+  # Single writer: the built-in store is SQLite on a RWO volume, so one replica
+  # with Recreate is the only correct default. Scale out only after moving
+  # database.path to an external SQL database (see deploy/README.md).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: orbit-control-plane
+  template:
+    metadata:
+      labels:
+        app: orbit-control-plane
+    spec:
+      containers:
+        - name: api
+          image: registry.local/orbit/control-plane:0.3.0
+          command: ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8600"]
+          env:
+            - name: GPU_ORBIT_MODE
+              value: live
+            - name: GPU_ORBIT_DB
+              value: /app/data/orbit.db
+            - name: GPU_ORBIT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: orbit-secret
+                  key: secret
+                  optional: false
+          ports:
+            - name: http
+              containerPort: 8600
+          readinessProbe:
+            httpGet: {path: /api/v1/health, port: http}
+            initialDelaySeconds: 6
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /api/v1/health, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: orbit-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orbit-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi

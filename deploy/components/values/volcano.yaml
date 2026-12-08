@@ -1,0 +1,10 @@
+# Volcano: gang scheduling for distributed training.
+basic:
+  controller:
+    replicas: 2
+  scheduler:
+    replicas: 2
+    defaultQueue: default
+custom:
+  scheduler_enable_gang: true
+  admission_enable: true

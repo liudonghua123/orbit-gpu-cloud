@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: orbit-agent
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: orbit-agent
+          restartPolicy: OnFailure
+          containers:
+            - name: agent
+              image: registry.local/orbit/agent:0.3.0
+              args: ["sync", "--cluster", "$(CLUSTER_CODE)"]
+              envFrom:
+                - secretRef:
+                    name: orbit-agent
+              env:
+                - name: CLUSTER_CODE
+                  valueFrom:
+                    secretKeyRef: {name: orbit-agent, key: cluster-code}
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {cpu: 200m, memory: 128Mi}
