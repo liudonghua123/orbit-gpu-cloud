@@ -20,7 +20,10 @@ spec:
       containers:
         - name: api
           image: registry.local/orbit/control-plane:0.3.0
-          command: ["uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8600"]
+          # `python -m uvicorn` instead of the bare entrypoint: console scripts
+          # land in site-packages/bin when dependencies are installed with a
+          # --target layout, and this form works in every image layout.
+          command: ["python", "-m", "uvicorn", "backend.app:app", "--host", "0.0.0.0", "--port", "8600"]
           env:
             - name: GPU_ORBIT_MODE
               value: live

@@ -1,0 +1,13 @@
+.git
+.venv
+data
+outputs
+docs
+web/node_modules
+web/src
+web/*.mjs
+deploy
+scripts
+*.md
+LICENSE
+Makefile

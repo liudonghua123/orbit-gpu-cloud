@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: orbit-system
+# k3s single-node trial (e.g. a Lima VM on macOS). The control-plane image is
+# built locally and imported into the k3s containerd namespace `k8s.io`, so it
+# is only reachable by the exact name/tag below (no registry, IfNotPresent).
+resources:
+  - ../../base
+images:
+  - name: registry.local/orbit/control-plane
+    newName: orbit/control-plane
+    newTag: "0.3.1"
+patches:
+  - target:
+      kind: Service
+      name: orbit-control-plane
+    patch: |-
+      - op: add
+        path: /spec/type
+        value: NodePort
+      - op: add
+        path: /spec/ports/0/nodePort
+        value: 30860
