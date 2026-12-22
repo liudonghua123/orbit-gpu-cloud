@@ -52,10 +52,18 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /app/data
+            # The configmap shadows the baked-in config: integrations, site
+            # settings and conventions become editable with kubectl edit cm.
+            - name: config
+              mountPath: /app/config
+              readOnly: true
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: orbit-data
+        - name: config
+          configMap:
+            name: orbit-config
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -18,7 +18,7 @@ smoke:
 
 # 7 phases of headless-browser iteration against the running server.
 ui-test:
-	cd web && for phase in 1 2 3 4 5 6 7; do node ui_iterate.mjs $$phase || exit 1; done
+	cd web && for phase in 1 2 3 4 5 6 7 8; do node ui_iterate.mjs $$phase || exit 1; done
 
 # Structural checks for the multi-node deployment assets (no kubectl needed).
 deploy-check:

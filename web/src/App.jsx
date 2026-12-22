@@ -76,7 +76,25 @@ function Login() {
 
 function Shell() {
   const { user, can, ready } = useAuth()
-  const [current, setCurrent] = useState('overview')
+  // Hash routing: pages are bookmarkable and the browser back button works.
+  // The key lives after '#/', falling back to 'overview' for unknown hashes.
+  const [current, setCurrentRaw] = useState(() => {
+    const key = location.hash.replace(/^#\/?/, '')
+    return NAV.some((item) => item.key === key) ? key : 'overview'
+  })
+  const setCurrent = useCallback((key) => {
+    setCurrentRaw(key)
+    // pushState (not replace) so the browser back button walks page history
+    if (location.hash !== `#/${key}`) history.pushState(null, '', `#/${key}`)
+  }, [])
+  useEffect(() => {
+    const onHash = () => {
+      const key = location.hash.replace(/^#\/?/, '')
+      setCurrentRaw(NAV.some((item) => item.key === key) ? key : 'overview')
+    }
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [])
   const [data, setData] = useState({})
   const [meta, setMeta] = useState(null)
   const [toasts, setToasts] = useState([])

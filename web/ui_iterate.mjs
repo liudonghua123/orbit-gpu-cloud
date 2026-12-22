@@ -597,6 +597,40 @@ try {
     await sleep(400)
     check('slicing flow no errors', errors.length === 0, errors.slice(0, 5).join(' | '))
   }
+  if (PHASE === 8) {
+    // Hash routing: deep links, nav-driven hash updates and browser back.
+    await page.goto(`${BASE}/#/clusters`, { waitUntil: 'networkidle2' })
+    await sleep(700)
+    check('deep link opens clusters', await page.evaluate(() =>
+      document.body.textContent.includes('Cluster fleet') || !!document.querySelector('[class*=card]')))
+    check('deep link marks clusters nav', await page.evaluate(() =>
+      !!document.querySelector('a.active, nav [class*=active], aside [class*=active]')))
+    const clusterText = await page.evaluate(() => document.body.textContent)
+    check('deep link shows cluster content', /prod|Cluster/.test(clusterText))
+
+    // nav items are <button class="nav-item"> with a translated .nav-label
+    const navLinks = await page.$$('button.nav-item')
+    let target = null
+    for (const l of navLinks) {
+      const label = (await l.evaluate((el) => el.textContent)).trim()
+      if (/environments/i.test(label)) { target = l; break }
+    }
+    check('environments nav link found', !!target)
+    if (target) {
+      await target.click()
+      await sleep(600)
+      check('nav click writes hash', await page.evaluate(() => location.hash === '#/environments'),
+        `hash=${await page.evaluate(() => location.hash)}`)
+      check('environments page rendered', await page.evaluate(() => document.body.textContent.length > 200))
+    }
+
+    await page.goBack()
+    await sleep(600)
+    check('browser back returns to clusters', await page.evaluate(() => location.hash === '#/clusters'),
+      `hash=${await page.evaluate(() => location.hash)}`)
+    check('back navigation no errors', errors.length === 0, errors.slice(0, 5).join(' | '))
+    await shot('hash-nav')
+  }
 } catch (err) {
   check('harness completed', false, err.message)
 } finally {

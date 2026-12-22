@@ -37,7 +37,21 @@ class KubeflowAdapter(BaseAdapter):
         if self.mode != "live" or not self.enabled:
             return AdapterResult(ok=True, detail="manifest generated (demo, not applied)")
         try:
+            self._ensure_namespace(manifest, context)
             result = self.kubectl(["apply", "-f", "-"], input_text=manifest, context=context)
             return AdapterResult(ok=True, detail=result.stdout.strip() or "applied")
         except Exception as exc:
             return AdapterResult(ok=False, detail="kubectl apply failed", error=str(exc)[:300])
+
+    def _ensure_namespace(self, manifest: str, context: str | None) -> None:
+        """Create the manifest's target namespace; apply fails on a missing one."""
+        import re
+
+        match = re.search(r"(?m)^\s+namespace:\s*(\S+)\s*$", manifest)
+        if not match:
+            return
+        namespace = match.group(1)
+        try:
+            self.kubectl(["get", "namespace", namespace], context=context)
+        except Exception:
+            self.kubectl(["create", "namespace", namespace], context=context)

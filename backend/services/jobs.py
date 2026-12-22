@@ -104,7 +104,8 @@ def create_job(payload: JobCreate) -> dict[str, object]:
             result = registry.get("kubeflow").apply(manifest, context=target["cluster"])
             execute(conn, "INSERT INTO events (ts,level,source,message) VALUES (?,?,?,?)",
                     (now(), "info" if result.ok else "error", "volcano",
-                     f"submit {payload.name} on {target['cluster']}: {result.detail}"))
+                     f"submit {payload.name} on {target['cluster']}: {result.detail}"
+                     + ("" if result.ok else f" — {result.error}")))
         return {**row, "manifest": manifest}
     except Exception:
         conn.rollback()

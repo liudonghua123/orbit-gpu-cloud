@@ -21,3 +21,37 @@ patches:
       - op: add
         path: /spec/ports/0/nodePort
         value: 30860
+  # Live mode: give the control plane a kubeconfig with a context named after
+  # the registered cluster code (k3s-self), so adapter `kubectl --context`
+  # submissions and probes work inside the same cluster it runs on. The secret
+  # is created out-of-band (see deploy/README.md) and references the pod's
+  # projected ServiceAccount token, so no long-lived credentials are stored.
+  - target:
+      kind: Deployment
+      name: orbit-control-plane
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: KUBECONFIG
+          value: /home/orbit/.kube/config
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: kubeconfig
+          secret:
+            secretName: orbit-kubeconfig
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value:
+          name: kubeconfig
+          mountPath: /home/orbit/.kube
+          readOnly: true
+      # Numeric uid: containerd cannot resolve the image's `orbit` user name
+      # if /etc/passwd in the base layer lacks it (no-users container error).
+      - op: add
+        path: /spec/template/spec/securityContext
+        value:
+          runAsNonRoot: true
+          runAsUser: 1000
+          runAsGroup: 1000

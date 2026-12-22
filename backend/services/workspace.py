@@ -213,7 +213,8 @@ def create_environment(payload: EnvironmentCreate) -> dict[str, Any]:
             result = registry.get("kubeflow").apply(manifest, context=target["cluster"])
             execute(conn, "INSERT INTO events (ts,level,source,message) VALUES (?,?,?,?)",
                     (now(), "info" if result.ok else "error", "kubeflow",
-                     f"apply {env['name']} on {target['cluster']}: {result.detail}"))
+                     f"apply {env['name']} on {target['cluster']}: {result.detail}"
+                     + ("" if result.ok else f" — {result.error}")))
         return get_environment(env_id) or env
     except Exception:
         conn.rollback()
