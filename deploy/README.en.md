@@ -232,6 +232,27 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 | Agent does not sync | Check the `control-plane` address and token in the secret, and egress policy |
 | Data lost after a control-plane restart | Make sure the PVC is mounted at `/app/data` and `GPU_ORBIT_DB` does not point at a temporary path |
 
+## 7.5 k3s single-node live mode
+
+`overlays/k3s` targets the trial setup where the control plane and the managed
+cluster are the same k3s (Lima VM, Raspberry Pi, ...):
+
+1. Build `orbit/control-plane:0.3.1` locally and load it with
+   `k3s ctr -n k8s.io images import` (no registry involved).
+2. Out-of-band resources: `orbit-secret` (session signing), `orbit-kubeconfig`
+   (server `https://kubernetes.default.svc:443`, user `tokenFile:` pointing at
+   the projected ServiceAccount token — no long-lived credentials), and a
+   ClusterRoleBinding for `orbit-system:default`.
+3. `kubectl apply -k overlays/k3s`: NodePort 30860, kubeconfig mount and a
+   numeric-uid securityContext (containerd reports "no users found" when the
+   image lacks the user name).
+4. The target namespace must exist for live submissions — the Kubeflow adapter
+   creates it automatically; Notebook manifests need the
+   `notebooks.kubeflow.org` CRD (a minimal hand-written CRD is enough; without
+   a controller the CR is stored but no pod is scheduled).
+5. Register a cluster with code `k3s-self` (same kubeconfig inline); probes
+   then run real kubectl.
+
 ## 8. Layout
 
 ```text

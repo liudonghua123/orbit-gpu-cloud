@@ -189,6 +189,24 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 | Agent 不同步 | 检查 Secret 中的 `control-plane` 地址、Token 与出网策略 |
 | 控制面重启后数据丢失 | 确认 PVC 已挂载到 `/app/data`，且 `GPU_ORBIT_DB` 未指向临时目录 |
 
+## 7.5 k3s 单节点 live 模式
+
+`overlays/k3s` 面向“控制面与被管集群是同一个 k3s”的试用场景（Lima/树莓派等）：
+
+1. 镜像构建与导入：本地构建 `orbit/control-plane:0.3.1` 后
+   `k3s ctr -n k8s.io images import` 导入（无 registry 场景）。
+2. 创建 out-of-band 资源：`orbit-secret`（会话签名）、`orbit-kubeconfig`
+   （server 指向 `https://kubernetes.default.svc:443`，user 使用
+   `tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token`，无需长期凭据）、
+   以及给 `orbit-system:default` 的 ClusterRoleBinding。
+3. `kubectl apply -k overlays/k3s`：NodePort 30860 + 挂载 kubeconfig + 数值 uid 的
+   securityContext（镜像内未收录用户名时 containerd 会报 no users found）。
+4. live 提交前需目标命名空间存在——Kubeflow 适配器会自动 `create namespace`；
+   Notebook 清单需要 `notebooks.kubeflow.org` CRD（最小 CRD 手写即可，无需装整套
+   Kubeflow，无控制器时 CR 仅落库不拉起 Pod）。
+5. 在控制面里注册 code 为 `k3s-self` 的集群（内联同一份 kubeconfig），探测即走
+   真实 kubectl。
+
 ## 8. 目录
 
 ```text
@@ -198,6 +216,7 @@ deploy/
     overlays/
       production/         Ingress + TLS（推荐）
       single-node/        单节点试用
+      k3s/                k3s 单节点（NodePort 30860 + 本地镜像 + kubeconfig 挂载）
   cluster-agent/          Namespace / RBAC / Secret 模板 / CronJob
   components/
     install.sh            Helm 一键安装（支持 --only / --dry-run）
