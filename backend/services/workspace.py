@@ -3,12 +3,18 @@
 Creating an environment reserves ``count × fraction`` card equivalents, renders a
 Kubeflow Notebook manifest and records the target cluster; stopping settles the
 bill and returns the capacity.
+
+On live clusters without the Kubeflow notebook controller the adapter falls back
+to native workloads (:func:`render_native_manifest`): a Deployment + Service
+(dev/inference) or a Job (training) that schedules without any operator, plus a
+throttled status sync (:func:`sync_native_status`) so the UI reflects real Pods.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
+import time
 import uuid
 from datetime import datetime
 from typing import Any
@@ -36,6 +42,8 @@ RESOURCE_MAP = {
     "Moore Threads S4000": {"mthreads.com/vgpu": "gpu"},
 }
 
+_sync_state = {"ts": 0.0}
+
 
 def _connect() -> sqlite3.Connection:
     conn = sqlite3.connect(settings.db_path, timeout=10, check_same_thread=False)
@@ -49,7 +57,12 @@ def _decode(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def list_environments(kind: str | None = None) -> list[dict[str, Any]]:
-    """Environments inside the caller's scope, optionally by kind."""
+    """Environments inside the caller's scope, optionally by kind.
+
+    Native live workloads are synced from the cluster first (throttled), so the
+    UI shows real Pod readiness instead of optimistic DB state.
+    """
+    sync_native_status()
     conn = _connect()
     try:
         rows = query(conn, "SELECT * FROM environments ORDER BY created_at DESC")
@@ -99,7 +112,8 @@ def render_manifest(env: dict[str, Any]) -> str:
     cpu = str(settings.get("conventions", "default_cpu", default="2"))
     memory = str(settings.get("conventions", "default_memory", default="8Gi"))
     slice_memory = env.get("gpu_memory_mb") or 0
-    gpu_resources = _resources(env["gpu_type"], env["gpu_count"], slice_memory, env.get("profile"))
+    gpu_resources = _resources(env["gpu_type"], env["gpu_count"], slice_memory,
+                               env.get("profile")) if env["gpu_count"] > 0 else {}
     resources = {"requests": {"cpu": cpu, "memory": memory, **gpu_resources},
                  "limits": {"cpu": cpu, "memory": memory, **gpu_resources}}
     context = _cluster_context(env)
@@ -150,6 +164,160 @@ def render_manifest(env: dict[str, Any]) -> str:
                    f"({profile['memory_mb']} MB, {float(profile['fraction']):.0%} of a card)\n")
     header += f"# apply: kubectl --context {context['code']} apply -f -\n"
     return header + body
+
+
+def render_native_manifest(env: dict[str, Any]) -> str:
+    """Render a native workload for clusters without the notebook controller.
+
+    dev/inference become a Deployment + NodePort Service, training a Job, so
+    Pods are scheduled by the stock scheduler alone. GPU extended resources are
+    only requested when the cluster actually reports capacity for the type —
+    requesting them on a GPU-less trial cluster would leave Pods Pending forever.
+    """
+    prefix = str(settings.get("conventions", "namespace_prefix", default="gpu"))
+    namespace = f"{prefix}-{env['project']}"
+    image, substituted = _live_image(env)
+    # The fallback runtime is deliberately tiny: it must fit single-node trial
+    # clusters whose whole memory is smaller than the 8Gi default notebook.
+    cpu = str(settings.get("conventions", "fallback_cpu", default="500m"))
+    memory = str(settings.get("conventions", "fallback_memory", default="1Gi"))
+    context = _cluster_context(env)
+    labels = {"orbit.dev/project": env["project"], "orbit.dev/kind": env["kind"],
+              "orbit.dev/cluster": context["code"], "orbit.dev/billing": "gpu-hour",
+              "orbit.dev/env": env["name"]}
+    gpu_resources: dict[str, Any] = {}
+    if env["gpu_count"] > 0 and clusters.free_capacity(env["cluster_id"], env["gpu_type"]) > 0:
+        gpu_resources = _resources(env["gpu_type"], env["gpu_count"],
+                                   env.get("gpu_memory_mb") or 0, env.get("profile"))
+    resources = {"requests": {"cpu": cpu, "memory": memory, **gpu_resources},
+                 "limits": {"cpu": cpu, "memory": memory, **gpu_resources}}
+    pod_env = [
+        {"name": "ORBIT_ENV_NAME", "value": env["name"]},
+        {"name": "ORBIT_NAMESPACE", "value": namespace},
+        {"name": "ORBIT_GPU_DESC", "value": slicing.annotations(env["gpu_type"],
+                                                                env.get("profile"))
+         .get("orbit.dev/gpu-slice", f"{env['gpu_type']} x{env['gpu_count']}")},
+    ]
+    port = int(settings.get("conventions", "fallback_port", default=8888))
+    container = {"name": "workload", "image": image, "env": pod_env, "resources": resources}
+    header = (f"# cluster: {context['code']} ({context['endpoint'] or 'in-cluster'})\n"
+              f"# context: {context['code']}\n"
+              f"# mode: native fallback (no Kubeflow notebook controller on this cluster)\n")
+    if substituted:
+        header += (f"# image: '{env['image']}' is a placeholder registry reference —\n"
+                   f"#   substituted with the pullable demo runtime '{image}'\n")
+    if not gpu_resources and env["gpu_count"] > 0:
+        header += (f"# gpu: {env['gpu_type']} x{env['gpu_count']} tracked in the capacity ledger,\n"
+                   "#   but extended resources are omitted because the cluster has no\n"
+                   "#   device-plugin inventory for this type (Pods would stay Pending)\n")
+    header += f"# apply: kubectl --context {context['code']} apply -f -\n"
+    if env["kind"] in ("dev", "inference"):
+        container["ports"] = [{"containerPort": port}]
+        deployment = {
+            "apiVersion": "apps/v1", "kind": "Deployment",
+            "metadata": {"name": env["name"], "namespace": namespace, "labels": labels},
+            "spec": {
+                "replicas": 1,
+                "selector": {"matchLabels": {"orbit.dev/env": env["name"]}},
+                "template": {"metadata": {"labels": labels},
+                             "spec": {"containers": [container]}},
+            },
+        }
+        service = {
+            "apiVersion": "v1", "kind": "Service",
+            "metadata": {"name": f"{env['name']}-svc", "namespace": namespace, "labels": labels},
+            "spec": {"type": "NodePort",
+                     "selector": {"orbit.dev/env": env["name"]},
+                     "ports": [{"port": port, "targetPort": port}]},
+        }
+        body = yaml.safe_dump_all([deployment, service], allow_unicode=True, sort_keys=False)
+    else:
+        job = {
+            "apiVersion": "batch/v1", "kind": "Job",
+            "metadata": {"name": env["name"], "namespace": namespace, "labels": labels},
+            "spec": {
+                "completions": max(1, env["gpu_count"]), "parallelism": max(1, env["gpu_count"]),
+                "backoffLimit": 1,
+                "template": {"metadata": {"labels": dict(labels)},
+                             "spec": {"restartPolicy": "Never", "containers": [container]}},
+            },
+        }
+        body = yaml.safe_dump(job, allow_unicode=True, sort_keys=False)
+    return header + body
+
+
+def _live_image(env: dict[str, Any]) -> tuple[str, bool]:
+    """Return (image, substituted) — swap placeholder registry refs for the
+    pullable demo runtime so native Pods actually start."""
+    image = env["image"] or str(settings.get("conventions", "default_image", env["kind"],
+                                             default="registry.local/ai/notebook:latest"))
+    if not image.startswith("registry.local/"):
+        return image, False
+    return str(settings.get("conventions", "live_fallback_image",
+                            default="orbit/demo-notebook:0.1")), True
+
+
+def _cluster_has_controller(context_code: str) -> bool:
+    """Notebook controller present on the target cluster?"""
+    return registry.get("kubeflow").controller_available(context=context_code)
+
+
+def _native_namespace(env: dict[str, Any]) -> str:
+    prefix = str(settings.get("conventions", "namespace_prefix", default="gpu"))
+    return f"{prefix}-{env['project']}"
+
+
+def sync_native_status(force: bool = False) -> None:
+    """Refresh environment status/endpoint from live native workloads.
+
+    Throttled (10s) and safe to call on every list request: provisioning →
+    running when the Deployment reports ready Pods (started_at set then, so
+    billing reflects real runtime), running → stopped if the workload vanished.
+    """
+    if settings.mode != "live" or settings.get("runtime", "dry_run", default=False):
+        return
+    if not force and time.time() - _sync_state["ts"] < 10:
+        return
+    _sync_state["ts"] = time.time()
+    adapter = registry.get("kubeflow")
+    conn = _connect()
+    try:
+        rows = query(conn, "SELECT * FROM environments WHERE status IN ('provisioning','running')")
+        for row in rows:
+            config = json.loads(row["config"] or "{}")
+            if config.get("workload_mode") != "native":
+                continue
+            env = dict(row)
+            status = adapter.workload_status(_native_namespace(env), env["name"],
+                                             context=_cluster_context(env)["code"])
+            updates: list[str] = []
+            params: list[Any] = []
+            if status and status["ready"] > 0:
+                if env["status"] == "provisioning":
+                    updates += ["status='running'", "started_at=COALESCE(started_at,?)"]
+                    params.append(now())
+                    execute(conn, "INSERT INTO events (ts,level,source,message) VALUES (?,?,?,?)",
+                            (now(), "info", "workspace",
+                             f"{env['name']} is Running on {clusters.code_for(env.get('cluster_id'))} "
+                             f"({status['ready']}/{status['replicas']} ready)"))
+                node_port = status["node_port"]
+                if node_port:
+                    host = str(settings.get("conventions", "node_port_host", default="127.0.0.1"))
+                    endpoint = f"http://{host}:{node_port}"
+                    if env["endpoint"] != endpoint:
+                        updates += ["endpoint=?"]
+                        params.append(endpoint)
+            elif status is None and env["status"] == "running":
+                updates += ["status='stopped'", "stopped_at=?"]
+                params.append(now())
+                execute(conn, "INSERT INTO events (ts,level,source,message) VALUES (?,?,?,?)",
+                        (now(), "warn", "workspace",
+                         f"{env['name']} workload disappeared from the cluster; marked stopped"))
+            if updates:
+                params.append(env["id"])
+                execute(conn, f"UPDATE environments SET {', '.join(updates)} WHERE id=?", tuple(params))
+    finally:
+        conn.close()
 
 
 def _target_cluster(code: str | None, gpu_type: str, gpu_count: int,
@@ -210,11 +378,31 @@ def create_environment(payload: EnvironmentCreate) -> dict[str, Any]:
         env["config"]["manifest"] = manifest
         execute(conn, "UPDATE environments SET config=? WHERE id=?", (json.dumps(env["config"]), env_id))
         if settings.mode == "live" and not settings.get("runtime", "dry_run", default=False):
-            result = registry.get("kubeflow").apply(manifest, context=target["cluster"])
+            adapter = registry.get("kubeflow")
+            if _cluster_has_controller(target["cluster"]):
+                result = adapter.apply(manifest, context=target["cluster"])
+                env["config"]["workload_mode"] = "notebook"
+                message = (f"apply {env['name']} on {target['cluster']} (notebook controller): "
+                           f"{result.detail}" + ("" if result.ok else f" — {result.error}"))
+            else:
+                native = render_native_manifest(env)
+                result = adapter.apply(native, context=target["cluster"])
+                env["config"]["workload_mode"] = "native"
+                env["config"]["native_manifest"] = native
+                node_port = adapter.workload_status(
+                    _native_namespace(env), env["name"], context=target["cluster"])
+                if result.ok and node_port and node_port["node_port"]:
+                    host = str(settings.get("conventions", "node_port_host", default="127.0.0.1"))
+                    env["endpoint"] = f"http://{host}:{node_port['node_port']}"
+                    execute(conn, "UPDATE environments SET endpoint=? WHERE id=?",
+                            (env["endpoint"], env_id))
+                message = (f"apply {env['name']} on {target['cluster']} "
+                           f"(native fallback — no notebook controller): {result.detail}"
+                           + ("" if result.ok else f" — {result.error}"))
+            execute(conn, "UPDATE environments SET config=? WHERE id=?",
+                    (json.dumps(env["config"]), env_id))
             execute(conn, "INSERT INTO events (ts,level,source,message) VALUES (?,?,?,?)",
-                    (now(), "info" if result.ok else "error", "kubeflow",
-                     f"apply {env['name']} on {target['cluster']}: {result.detail}"
-                     + ("" if result.ok else f" — {result.error}")))
+                    (now(), "info" if result.ok else "error", "kubeflow", message))
         return get_environment(env_id) or env
     except Exception:
         conn.rollback()
@@ -225,8 +413,24 @@ def create_environment(payload: EnvironmentCreate) -> dict[str, Any]:
         conn.close()
 
 
+def _native_live(row: dict[str, Any]) -> tuple[Any, str, str] | None:
+    """(adapter, namespace, context) when the env runs a native live workload."""
+    config = json.loads(row["config"] or "{}")
+    if config.get("workload_mode") != "native":
+        return None
+    if settings.mode != "live" or settings.get("runtime", "dry_run", default=False):
+        return None
+    adapter = registry.get("kubeflow")
+    return adapter, _native_namespace(dict(row)), _cluster_context(dict(row))["code"]
+
+
 def environment_action(env_id: str, action: str) -> dict[str, Any] | None:
-    """Start, stop or delete; stop settles the bill before releasing capacity."""
+    """Start, stop or delete; stop settles the bill before releasing capacity.
+
+    Native fallback workloads follow the DB state: stop scales the Deployment
+    to zero, start re-applies its manifest, delete removes Deployment, Service
+    and any stale Notebook CR from the cluster.
+    """
     from .billing import finalize_environment_bill
 
     conn = _connect()
@@ -234,20 +438,46 @@ def environment_action(env_id: str, action: str) -> dict[str, Any] | None:
         row = one(conn, "SELECT * FROM environments WHERE id=?", (env_id,))
         if not row:
             return None
+        native = _native_live(row)
         held = row["status"] in ("provisioning", "running")
         if action == "start":
             if row["status"] == "stopped" and row["gpu_count"] > 0:
                 clusters.allocate_capacity(row.get("cluster_id"), row["gpu_type"], row["gpu_count"], row.get("profile"))
-            execute(conn, "UPDATE environments SET status='running', started_at=?, stopped_at=NULL WHERE id=?", (now(), env_id))
+            if native:
+                adapter, namespace, context = native
+                config = json.loads(row["config"] or "{}")
+                env = get_environment(env_id) or dict(row)
+                manifest = config.get("native_manifest") or render_native_manifest(env)
+                native_result = adapter.apply(manifest, context=context)
+                execute(conn, "INSERT INTO events (ts,level,source,message) VALUES (?,?,?,?)",
+                        (now(), "info" if native_result.ok else "error", "kubeflow",
+                         f"start {row['name']}: {native_result.detail}"
+                         + ("" if native_result.ok else f" — {native_result.error}")))
+                # Native envs go to running only when Pods are actually ready.
+                execute(conn, "UPDATE environments SET status='provisioning', stopped_at=NULL WHERE id=?", (env_id,))
+            else:
+                execute(conn, "UPDATE environments SET status='running', started_at=?, stopped_at=NULL WHERE id=?", (now(), env_id))
+            sync_native_status(force=True)
         elif action == "stop":
             if row["status"] == "running":
                 finalize_environment_bill(row)
+            if native:
+                adapter, namespace, context = native
+                adapter.scale(namespace, row["name"], 0, context=context)
             if held:
                 clusters.release_capacity(row.get("cluster_id"), row["gpu_type"], row["gpu_count"], row.get("profile"))
             execute(conn, "UPDATE environments SET status='stopped', stopped_at=? WHERE id=?", (now(), env_id))
         elif action == "delete":
             if row["status"] == "running":
                 finalize_environment_bill(row)
+            if native:
+                adapter, namespace, context = native
+                adapter.delete_workload(namespace, row["name"], context=context)
+            elif held and settings.mode == "live" and not settings.get("runtime", "dry_run", default=False):
+                # Notebook-managed env: still drop the CR so the cluster stays clean.
+                registry.get("kubeflow").delete_workload(
+                    _native_namespace(dict(row)), row["name"],
+                    context=_cluster_context(dict(row))["code"])
             if held:
                 clusters.release_capacity(row.get("cluster_id"), row["gpu_type"], row["gpu_count"], row.get("profile"))
             execute(conn, "DELETE FROM environments WHERE id=?", (env_id,))

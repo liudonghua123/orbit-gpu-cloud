@@ -42,6 +42,15 @@ DEFAULTS: dict[str, Any] = {
         "ingress_class": "nginx",
         "cluster_namespace": "orbit-system",
         "agent_image": "registry.local/orbit/agent:0.3.0",
+        # Native-workload fallback (clusters without the notebook controller):
+        # pullable runtime substituted for registry.local placeholder images,
+        # small resource requests so the demo Pod fits a single-node trial
+        # cluster, and the host used to reach Service NodePorts from browsers.
+        "live_fallback_image": "orbit/demo-notebook:0.1",
+        "fallback_port": 8888,
+        "fallback_cpu": "500m",
+        "fallback_memory": "1Gi",
+        "node_port_host": "127.0.0.1",
     },
     "billing": {"currency": "CNY", "default_unit": "gpu_hour", "prices": {}},
     "integrations": {

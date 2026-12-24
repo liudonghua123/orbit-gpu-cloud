@@ -21,6 +21,15 @@ data:
       ingress_class: nginx
       cluster_namespace: orbit-system
       agent_image: registry.local/orbit/agent:0.3.0
+      # Native-workload fallback for clusters without the Kubeflow notebook
+      # controller: demo runtime image substituted for registry.local
+      # placeholders, small requests so the Pod fits a single-node trial, and
+      # the host a browser uses to reach Service NodePorts.
+      live_fallback_image: orbit/demo-notebook:0.1
+      fallback_port: 8888
+      fallback_cpu: 500m
+      fallback_memory: 1Gi
+      node_port_host: 127.0.0.1
     integrations:
       hami: {enabled: true, endpoint: "", token: ""}
       kueue: {enabled: true, endpoint: "", token: ""}

@@ -193,7 +193,8 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 
 `overlays/k3s` 面向“控制面与被管集群是同一个 k3s”的试用场景（Lima/树莓派等）：
 
-1. 镜像构建与导入：本地构建 `orbit/control-plane:0.3.1` 后
+1. 镜像构建与导入：本地构建 `orbit/control-plane:0.4.0` 与
+   `orbit/demo-notebook:0.1`（无控制器集群的演示运行时）后
    `k3s ctr -n k8s.io images import` 导入（无 registry 场景）。
 2. 创建 out-of-band 资源：`orbit-secret`（会话签名）、`orbit-kubeconfig`
    （server 指向 `https://kubernetes.default.svc:443`，user 使用
@@ -201,9 +202,20 @@ curl -s -H "Authorization: Bearer $TOKEN" \
    以及给 `orbit-system:default` 的 ClusterRoleBinding。
 3. `kubectl apply -k overlays/k3s`：NodePort 30860 + 挂载 kubeconfig + 数值 uid 的
    securityContext（镜像内未收录用户名时 containerd 会报 no users found）。
-4. live 提交前需目标命名空间存在——Kubeflow 适配器会自动 `create namespace`；
-   Notebook 清单需要 `notebooks.kubeflow.org` CRD（最小 CRD 手写即可，无需装整套
-   Kubeflow，无控制器时 CR 仅落库不拉起 Pod）。
+4. **原生工作负载回退**：适配器会检测目标集群是否同时具备
+   `notebooks.kubeflow.org` CRD **与** notebook-controller Deployment——
+   两者齐备才提交 Notebook CR；缺控制器时自动改用原生清单：
+   dev/inference → Deployment + NodePort Service，training → Job。
+   Pod 由标准调度器直接拉起，环境状态由控制面按真实 Pod 就绪度回写
+   （`provisioning → running`），`started_at` 在 Pod 就绪后才写入，计费只统计
+   真实运行时长；`stop` 将 Deployment 缩到 0，`start` 重新 apply，`delete`
+   连同 Service/CR 一起清理。回退资源走 `conventions.fallback_cpu /
+   fallback_memory`（默认 500m / 1Gi，保证单节点也能排下），
+   镜像若为 `registry.local/` 占位符则替换为
+   `conventions.live_fallback_image`（默认 `orbit/demo-notebook:0.1`），
+   NodePort 的访问地址按 `conventions.node_port_host` 生成并写回环境
+   endpoint，UI 可直接点击打开。GPU 扩展资源仅在集群确有该卡型清单时
+   才写入请求，避免无设备插件集群 Pod 永远 Pending。
 5. 在控制面里注册 code 为 `k3s-self` 的集群（内联同一份 kubeconfig），探测即走
    真实 kubectl。
 

@@ -9,7 +9,7 @@ resources:
 images:
   - name: registry.local/orbit/control-plane
     newName: orbit/control-plane
-    newTag: "0.3.1"
+    newTag: "0.4.0"
 patches:
   - target:
       kind: Service

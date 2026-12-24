@@ -237,7 +237,8 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 `overlays/k3s` targets the trial setup where the control plane and the managed
 cluster are the same k3s (Lima VM, Raspberry Pi, ...):
 
-1. Build `orbit/control-plane:0.3.1` locally and load it with
+1. Build `orbit/control-plane:0.4.0` and `orbit/demo-notebook:0.1` (the demo
+   runtime for controller-less clusters) locally and load them with
    `k3s ctr -n k8s.io images import` (no registry involved).
 2. Out-of-band resources: `orbit-secret` (session signing), `orbit-kubeconfig`
    (server `https://kubernetes.default.svc:443`, user `tokenFile:` pointing at
@@ -246,10 +247,24 @@ cluster are the same k3s (Lima VM, Raspberry Pi, ...):
 3. `kubectl apply -k overlays/k3s`: NodePort 30860, kubeconfig mount and a
    numeric-uid securityContext (containerd reports "no users found" when the
    image lacks the user name).
-4. The target namespace must exist for live submissions — the Kubeflow adapter
-   creates it automatically; Notebook manifests need the
-   `notebooks.kubeflow.org` CRD (a minimal hand-written CRD is enough; without
-   a controller the CR is stored but no pod is scheduled).
+4. **Native-workload fallback**: the adapter checks whether the target cluster
+   has both the `notebooks.kubeflow.org` CRD *and* a notebook-controller
+   Deployment. Only then does it submit a Notebook CR; without the controller
+   it automatically applies a native manifest instead — dev/inference become a
+   Deployment + NodePort Service, training a Job. Pods are scheduled by the
+   stock scheduler; the control plane writes back real readiness
+   (`provisioning → running`), `started_at` is recorded only when the Pod is
+   ready, so billing tracks actual runtime. `stop` scales the Deployment to
+   zero, `start` re-applies the manifest, `delete` cleans up Deployment,
+   Service and any stale CR. Fallback workloads use
+   `conventions.fallback_cpu / fallback_memory` (default 500m / 1Gi so a
+   single-node cluster can fit them); `registry.local/` placeholder images are
+   substituted with `conventions.live_fallback_image` (default
+   `orbit/demo-notebook:0.1`), and the NodePort URL is written back to the
+   environment endpoint using `conventions.node_port_host`, so the UI link
+   opens the running Pod. GPU extended resources are only requested when the
+   cluster actually reports inventory for that GPU type, avoiding Pods stuck
+   Pending forever on clusters without a device plugin.
 5. Register a cluster with code `k3s-self` (same kubeconfig inline); probes
    then run real kubectl.
 
